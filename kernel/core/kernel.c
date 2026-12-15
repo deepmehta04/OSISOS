@@ -18,6 +18,7 @@
 #include "pci.h"
 #include "e1000.h"
 #include "net.h"
+#include "console.h"
 
 /* VGA Text Mode constants */
 static const size_t VGA_WIDTH = 80;
@@ -38,6 +39,7 @@ void kernel_print(const char* message, size_t color, size_t row) {
 
 /* Scrolls the terminal up by one line */
 void terminal_scroll(void) {
+    console_save_line(terminal_buffer);   /* keep the line for scrollback */
     // Move all lines up by one
     for (size_t y = 1; y < VGA_HEIGHT; y++) {
         for (size_t x = 0; x < VGA_WIDTH; x++) {
@@ -131,8 +133,15 @@ void isr0_handler(void) {
 
 void keyboard_handler(void) {
     uint8_t scancode = inb(0x60);
+    /* PageUp/PageDown and arrows drive console scrollback. */
+    if (scancode == 0x49 || scancode == 0x48) {          /* PageUp / Up */
+        console_scroll_delta -= CONSOLE_HEIGHT;
+    } else if (scancode == 0x51 || scancode == 0x50) {   /* PageDown / Down */
+        console_scroll_delta += CONSOLE_HEIGHT;
+    }
     char ascii = keyboard_scancode_to_ascii(scancode);
     if (ascii != 0) {
+        console_key_pressed();
         // Push to buffer instead of printing directly!
         keyboard_push_char(ascii);
     }

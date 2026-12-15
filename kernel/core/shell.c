@@ -24,6 +24,7 @@ static int strcmp(const char* s1, const char* s2) {
 #include "net.h"
 #include "auth.h"
 #include "ntp.h"
+#include "console.h"
 #include "rcon.h"
 #include "rng.h"
 
@@ -316,6 +317,7 @@ void shell_main(void) {
     terminal_print_string("login: ");
 
     while (1) {
+        console_poll_scroll();
         char c = keyboard_pop_char();
         if (c != 0) {
             rng_event((uint32_t)(uint8_t)c);                       // keystroke timing feeds the entropy pool

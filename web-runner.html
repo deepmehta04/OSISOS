@@ -321,7 +321,7 @@
 
       <!-- VGA Render Container -->
       <div class="vm-screen-wrapper" id="vm-wrapper">
-        <div id="screen_container">
+        <div id="screen_container" tabindex="0">
           <div style="white-space: pre; font: 14px monospace; line-height: 14px"></div>
           <canvas style="display: none"></canvas>
         </div>
@@ -341,7 +341,7 @@
           </button>
           
           <div style="font-family: var(--font-mono); font-size: 0.76rem; color: var(--text-faint);">
-            Zero server requirement • 100% Client-Side WebAssembly
+            Zero server requirement • 100% Client-Side WebAssembly<br>Tip: click the screen, then PageUp/PageDown (or scroll) to browse console history
           </div>
         </div>
       </div>
@@ -444,7 +444,7 @@
     const bootSelect = document.getElementById('boot-mode');
     const statusText = document.getElementById('status-text');
 
-    function bootMachine() {
+    async function bootMachine() {
       const mode = bootSelect.value;
       startOverlay.classList.add('hidden');
       statusText.textContent = "Booting...";
@@ -465,10 +465,19 @@
         autostart: true,
       };
 
-      if (mode === 'multiboot') {
-        config.multiboot = { url: "wasm/osisos.bin" };
+      if (mode === 'iso') {
+        /* The ISO is optional; fall back to the multiboot kernel when it is absent. */
+        const probe = await fetch("wasm/osisos.iso", { method: "HEAD" });
+        if (probe.ok) {
+          config.cdrom = { url: "wasm/osisos.iso" };
+        } else {
+          statusText.textContent = "ISO unavailable - using direct boot";
+          statusText.style.color = "var(--amber)";
+          bootSelect.value = "multiboot";
+          config.multiboot = { url: "wasm/osisos.bin" };
+        }
       } else {
-        config.cdrom = { url: "wasm/osisos.iso" };
+        config.multiboot = { url: "wasm/osisos.bin" };
       }
 
       try {
@@ -478,6 +487,7 @@
         emulator.add_listener("emulator-ready", () => {
           statusText.textContent = "Running (Ring 0)";
           statusText.style.color = "var(--emerald)";
+          document.getElementById("screen_container").focus();
         });
 
         emulator.add_listener("emulator-stopped", () => {
@@ -492,6 +502,17 @@
         alert("Failed to initialize WebAssembly VM: " + err.message);
       }
     }
+
+    const screenContainer = document.getElementById('screen_container');
+    screenContainer.addEventListener('mousedown', () => screenContainer.focus());
+
+    /* Wheel over the screen scrolls the OS console via PageUp/PageDown. */
+    screenContainer.addEventListener('wheel', (e) => {
+      if (!emulator || !emulator.keyboard_send_scancodes) return;
+      e.preventDefault();
+      const code = e.deltaY < 0 ? 0x49 : 0x51;   /* PageUp / PageDown, scancode set 1 */
+      emulator.keyboard_send_scancodes([code, code | 0x80]);
+    }, { passive: false });
 
     startBtn.addEventListener('click', bootMachine);
 
