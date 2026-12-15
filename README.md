@@ -1,3 +1,4 @@
+
 # OSISOS
 
 **A lightweight server operating system, written from scratch for 32-bit x86.**
@@ -85,3 +86,21 @@ tools/         nettest.py - the end-to-end test harness
 
 Educational / hobby-grade. It is tested in QEMU only. See [SECURITY.md](docs/SECURITY.md) before exposing it to
 any network you do not control.
+
+## Browser / WebAssembly demo
+
+A full x86 emulator (v86) runs the kernel in the browser: see [web-runner.html](web-runner.html),
+the [presentation](presentation/README.md) and [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+Prebuilt assets live in `wasm/`. Deployment is configured for Vercel / GitHub Pages (`vercel.json`, `.nojekyll`).
+
+## Networking experiments
+
+`make run-socket` and `make run-socket2` connect two QEMU instances via a socket-backed NIC.
+A port-9999 message service (`make run` with the netcat widget) prints messages sent from the host
+straight onto the OSISOS console; see [docs/NETWORKING.md](docs/NETWORKING.md).
+
+## Current limitations
+
+- 32-bit x86 only; tasks share one page directory (no independent process address spaces).
+- Networking protocols have incomplete standards coverage; hardware support is limited to the implemented drivers.
+- The filesystem is a custom experimental implementation (`OFS v2`).

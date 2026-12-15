@@ -71,6 +71,23 @@ Timeouts are in ticks: `TCP_NOWAIT` (0) never blocks and returns `TCP_AGAIN`; `T
 **Not implemented:** out-of-order reassembly (out-of-order segments are dropped and dup-ACKed; the sender retransmits),
 congestion control (slow start / fast retransmit), RTT estimation, SACK, window scaling, timestamps, delayed ACK, Nagle, urgent data.
 
+```sh
+python3 -m http.server 8000            # then, in OSISOS:  http 10.0.2.2 8000 /
+curl http://127.0.0.1:8080/            # served BY the OSISOS kernel (port 80)
+nc 127.0.0.1 8007                      # echo server inside OSISOS (port 7)
+nc 127.0.0.1 9999                      # message service: prints directly to OSISOS screen
+```
+
+To receive messages across your local Wi-Fi from another machine:
+```sh
+# On your machine (Arch Linux): allow incoming port 9999 in firewall
+sudo ufw allow 9999/tcp
+
+# From any friend / other computer on the same Wi-Fi:
+nc <your-wifi-ip> 9999
+# Type a message and press Enter -> appears live on the OSISOS console!
+```
+
 ## 6. DHCP (`dhcp.c`)
 
 Non-blocking client state machine: `INIT -> SELECTING -> REQUESTING -> BOUND -> RENEWING`. DISCOVER/REQUEST are broadcast from
