@@ -13,6 +13,7 @@
  *   http <host> [port] [path]      minimal HTTP/1.0 GET
  *   fetch <host> <port> <url-path> <ofs-path>   download a file over HTTP into OFS
  *   httpd [root <dir>]             HTTP server status, access log, document root
+ *   ntp [server] | ntp status      sync the clock with NTP / show sync state
  *
  * (The keyboard driver has no Shift key yet, so everything is lowercase.)
  */
@@ -26,6 +27,7 @@
 #include "udp.h"
 #include "auth.h"
 #include "rcon.h"
+#include "ntp.h"
 #include "sha256.h"
 
 extern void terminal_print_string(const char* str);
@@ -330,6 +332,36 @@ static void cmd_fetch(const char* host, const char* port_s, const char* url, con
     kfree(buf);
 }
 
+static void cmd_ntp(int argc, char** argv) {
+    if (argc == 2 && net_strcmp(argv[1], "status") == 0) {
+        ntp_status_t st;
+        ntp_status(&st);
+        p_str("NTP: "); p_str(ntp_synced() ? "synced" : "not synced");
+        if (ntp_synced()) {
+            p_str("  server "); p_ip(st.server_ip);
+            p_str("  drift "); p_dec((uint32_t)(st.offset_ms < 0 ? -st.offset_ms : st.offset_ms)); p_str(" ms");
+            p_str("  syncs "); p_dec(st.sync_count);
+        }
+        p_str("\n");
+        return;
+    }
+    if (argc > 2) { p_str("usage: ntp [server | status]\n"); return; }
+    const char* server = (argc == 2) ? argv[1] : NTP_DEFAULT_SERVER;
+    p_str("Contacting "); p_str(server); p_str(" ...\n");
+    ntp_result_t r = ntp_sync(server, 8 * NET_HZ);
+    switch (r) {
+        case NTP_OK: {
+            ntp_status_t st; ntp_status(&st);
+            p_str("Clock synced. Server "); p_ip(st.server_ip);
+            p_str(", offset "); p_dec((uint32_t)(st.offset_ms < 0 ? -st.offset_ms : st.offset_ms)); p_str(" ms\n");
+            break;
+        }
+        case NTP_TIMEOUT:  p_str("NTP timeout (UDP 123 blocked or no route?)\n"); break;
+        case NTP_BAD_PACKET:p_str("NTP reply invalid\n"); break;
+        default:           p_str("NTP failed (DNS/server/socket error)\n"); break;
+    }
+}
+
 static void cmd_httpd(int argc, char** argv) {
     if (argc == 3 && net_strcmp(argv[1], "root") == 0) {
         if (argv[2][0] != '/') { p_str("httpd: root must be an absolute path like /www\n"); return; }
@@ -561,6 +593,7 @@ bool net_shell_command(const char* line) {
     }
     if (net_strcmp(argv[0], "selftest") == 0) { cmd_selftest(); return true; }
     if (net_strcmp(argv[0], "httpd") == 0) { cmd_httpd(argc, argv); return true; }
+    if (net_strcmp(argv[0], "ntp") == 0) { cmd_ntp(argc, argv); return true; }
     if (net_strcmp(argv[0], "fetch") == 0) {
         if (argc != 5) p_str("usage: fetch <host> <port> <url-path> <ofs-path>   e.g. fetch 10.0.2.2 8000 /a.html /www/a.html\n");
         else cmd_fetch(argv[1], argv[2], argv[3], argv[4]);
