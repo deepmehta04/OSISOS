@@ -1,0 +1,49 @@
+name: Build kernel and refresh WASM assets
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install 32-bit toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-multilib make grub-pc-bin xorriso qemu-utils
+
+      - name: Build kernel and ISO
+        working-directory: kernel
+        run: |
+          make clean || true
+          make -j2
+          make iso
+
+      - name: Copy artifacts into web runners
+        run: |
+          mkdir -p wasm presentation/wasm
+          cp kernel/osisos.bin wasm/osisos.bin
+          cp kernel/osisos.iso wasm/osisos.iso
+          cp kernel/drive.img  wasm/drive.img
+          cp kernel/osisos.bin presentation/wasm/osisos.bin
+          cp kernel/osisos.iso presentation/wasm/osisos.iso
+          cp kernel/drive.img  presentation/wasm/drive.img
+
+      - name: Commit refreshed assets
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add wasm presentation/wasm
+          if git diff --cached --quiet; then
+            echo "WASM assets already up to date"
+          else
+            git commit -m "chore: rebuild WASM kernel assets from source [skip ci]"
+            git push
+          fi
