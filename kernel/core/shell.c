@@ -23,6 +23,9 @@ static int strcmp(const char* s1, const char* s2) {
 #include "io.h"
 #include "net.h"
 #include "auth.h"
+#include "ntp.h"
+#include "rcon.h"
+#include "rng.h"
 
 extern void send_ping_packet(void);
 extern void terminal_print_dec(uint32_t val);
@@ -81,6 +84,7 @@ static void execute_command(char* cmd) {
         terminal_print_string("  sysinfo, dmesg, selftest - system info, kernel log, self-check\n");
         terminal_print_string("  fortune, cowsay, snake, matrix, sl - fun (there may be secrets)\n");
         terminal_print_string("  passwd        - change your password\n");
+        terminal_print_string("  rcon [on|off|key|plain on] - encrypted remote console (port 2324)\n");
         terminal_print_string("  crash <kind>  - DEBUG: fault the kernel to see the panic screen\n");
         terminal_print_string("  ping          - Send a raw ethernet test packet\n");
         terminal_print_string("  ping <host>   - ICMP echo (host = IP or DNS name)\n");
@@ -95,6 +99,7 @@ static void execute_command(char* cmd) {
         terminal_print_string("  nc <host> <port> [text] - TCP client\n");
         terminal_print_string("  http <host> [port] [path] - HTTP GET\n");
         terminal_print_string("  date          - Show current date and time\n");
+        terminal_print_string("  ntp [server]  - Sync clock with NTP (pool.ntp.org by default)\n");
         terminal_print_string("  free          - Show memory statistics\n");
         terminal_print_string("  ps            - List running processes\n");
         terminal_print_string("  uptime        - Show system uptime\n");
@@ -134,6 +139,27 @@ static void execute_command(char* cmd) {
     } else if (strcmp(cmd, "date") == 0) {
         rtc_time_t t;
         read_rtc(&t);
+        if (ntp_synced()) {
+            uint32_t e = ntp_epoch();
+            uint32_t days = e / 86400UL;
+            uint32_t secs = e % 86400UL;
+            uint32_t y = 1970;
+            for (;;) {
+                uint32_t dy = ((y % 4 == 0 && y % 100 != 0) || y % 400 == 0) ? 366 : 365;
+                if (days < dy) break;
+                days -= dy; y++;
+            }
+            static const int mdays[12] = {31,28,31,30,31,30,31,31,30,31,30,31};
+            uint32_t m = 1;
+            for (; m <= 12; m++) {
+                uint32_t dm = (uint8_t)mdays[m-1];
+                if (m == 2 && ((y % 4 == 0 && y % 100 != 0) || y % 400 == 0)) dm++;
+                if (days < dm) break;
+                days -= dm;
+            }
+            t.year = y; t.month = (uint8_t)m; t.day = (uint8_t)(days + 1);
+            t.hour = (uint8_t)(secs / 3600); t.minute = (uint8_t)((secs / 60) % 60); t.second = (uint8_t)(secs % 60);
+        }
         terminal_print_dec(t.year);
         terminal_putchar('-');
         print_2digit(t.month);
@@ -292,6 +318,7 @@ void shell_main(void) {
     while (1) {
         char c = keyboard_pop_char();
         if (c != 0) {
+            rng_event((uint32_t)(uint8_t)c);                       // keystroke timing feeds the entropy pool
             if (c == '\n') {
                 input_buffer[buf_idx] = '\0';
 
@@ -356,6 +383,16 @@ void shell_main(void) {
             }
         }
         
+        // A command typed into the remote console? Run it here (this task can block, e.g. ping/fetch)
+        {
+            char rline[RCON_LINE_MAX + 1];
+            if (rcon_take_command(rline, sizeof(rline))) {
+                rcon_exec_begin();
+                execute_command(rline);
+                rcon_exec_end();
+            }
+        }
+
         // Very slight delay
         for (volatile int d = 0; d < 10000; d++);
     }

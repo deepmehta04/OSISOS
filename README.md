@@ -1,181 +1,106 @@
 
 # OSISOS
 
-**An experimental standalone x86 operating system kernel built from scratch in C and Assembly.**
+**A lightweight server operating system, written from scratch for 32-bit x86.**
 
-OSISOS is an educational operating system project targeting 32-bit x86 systems. It explores the internals of kernel development, hardware interaction, memory management, multitasking, storage, and networking without relying on a host operating system at runtime.
+OSISOS boots on bare metal (or in QEMU), runs its own preemptive kernel, drives a real network card, speaks
+IPv4/TCP/UDP/DHCP/DNS/HTTP, serves web pages from its own filesystem, and can be administered remotely. About
+9,000 lines of C and assembly, no libc, no third-party code.
 
-The kernel is designed to run in a constrained QEMU environment with a 32 MB memory configuration.
-
-## Architecture
-
-- **Architecture:** i686 / 32-bit x86
-- **Boot protocol:** Multiboot1
-- **Languages:** C, x86 Assembly
-- **Compiler:** GCC
-- **Emulator:** QEMU
-- **Build system:** GNU Make
-- **Bootloader:** GRUB
-
-## Implemented Subsystems
-
-### Boot and CPU Initialization
-- Multiboot1 kernel entry
-- GDT initialization
-- IDT and exception handling
-- PIC configuration
-- Interrupt handling
-- Kernel entry and initialization
-
-### Memory Management
-- Physical memory management using a bitmap allocator
-- 4 KB paging
-- Identity-mapped initial memory region
-- Kernel heap allocation
-- Page mapping utilities
-- Null-page protection
-
-### Tasking and User Mode
-- Task control blocks
-- Task creation and cooperative yielding
-- Context-switch assembly routines
-- TSS kernel-stack configuration
-- Ring 3 transition
-- System-call interface
-
-**Current limitation:** Tasks currently share the kernel page directory. Independent per-process address-space isolation should not be assumed.
-
-### Storage and Filesystem
-- IDE disk access
-- Custom OSISOS filesystem (OFS)
-- Inode-based metadata
-- File allocation and filesystem migration logic
-- Shell filesystem commands
-
-### Networking
-- PCI device discovery
-- Intel E1000 network driver
-- Ethernet and network-layer implementation
-- TCP and UDP
-- DHCP and DNS
-- HTTP server and network services
-
-The networking stack is experimental and should not be considered a complete standards-compliant implementation.
-
-### Kernel Utilities
-- VGA text terminal
-- Keyboard input
-- Shell
-- Kernel logging
-- Panic and exception reporting
-- Authentication utilities
-- SHA-256 implementation
-
-## Project Structure
-
-```text
-OSISOS/
-├── kernel/
-│   ├── arch/i386/     # Boot, GDT, IDT, context switching
-│   ├── core/          # Kernel, shell, tasks, syscalls
-│   ├── drivers/       # IDE, PCI, E1000, keyboard, timer
-│   ├── fs/            # OFS filesystem
-│   ├── mm/            # Physical and virtual memory
-│   ├── net/           # TCP, UDP, DHCP, DNS, HTTP
-│   ├── include/
-│   ├── isodir/
-│   ├── Makefile
-│   └── linker.ld
-├── docs/
-├── tools/
-├── wasm/
-├── ARCHITECTURE.md
-└── README.md
+```
+ login: admin                      sysinfo                        $ curl http://10.0.2.15/
+ password: ******                     .---------.     admin@osisos   <html>... served by the kernel
+ admin@osisos> selftest             ===|  O S    |===  OS:      OSISOS (i386, from scratch)
+  [ OK ] ICMP echo to 127.0.0.1     ===|   I S   |===  Memory:  4 / 31 MB
+  [ OK ] TCP echo, 3000 bytes       ===|    O S  |===  Network: 10.0.2.15 via BOUND
+  [ OK ] HTTP server (GET /_status)    '---------'     Web:     120 requests, 640 KB served
+  9/9 checks passed. ALL GOOD.
 ```
 
-## Building
+## Features
 
-### Requirements
+| Area | What you get |
+|---|---|
+| **Kernel** | GDT/IDT, PIC/PIT, paging (32 MB identity map, NULL-page guard), page-frame allocator, 1 MB kernel heap, preemptive round-robin scheduler, ring-3 demo, full CPU-exception handling with a **kernel panic screen** and auto-reboot |
+| **Drivers** | VGA text console, PS/2 keyboard, PIT, CMOS RTC, ATA PIO disk (locked + bounded), PCI, **Intel e1000** NIC |
+| **Network** | Ethernet, **ARP**, **IPv4** (+loopback), **ICMP**, **UDP**, **TCP** (full state machine, retransmission, flow control), **DHCP** client with lease renewal, **DNS** resolver with cache |
+| **Servers** | **HTTP/1.1 static file server** (streams from disk), TCP/UDP echo, **encrypted remote admin console** (Noise NK: X25519 + ChaCha20-Poly1305; opt-in, password-protected, with a Python client) |
+| **Storage** | **OFS v2**: 128 inodes, contiguous extents, delete/rename, space reuse, automatic v1 -> v2 migration |
+| **Security** | PBKDF2-HMAC-SHA256 password hashes, login throttling, audit log, `/etc` never served, safe-by-default remote access, **from-scratch crypto verified against independent implementations** |
+| **Operations** | `dmesg` kernel log, `sysinfo`, `selftest`, `netstat`, packet-loss injection, crash screen |
+| **Fun** | `snake`, `matrix`, `sl`, `fortune`, `cowsay`, easter eggs |
+| **Quality** | An end-to-end test suite (QEMU + a Python harness) with 160+ checks |
 
-- GCC with 32-bit compilation support
-- GNU Make
-- GRUB utilities (`grub-mkrescue`)
-- xorriso
-- QEMU (`qemu-system-i386`)
-- `qemu-img`
+## Quick start
 
-On a Debian/Ubuntu-based system, install the required toolchain and emulator packages before building.
+Prerequisites (Ubuntu/Debian): `build-essential gcc-multilib make qemu-system-x86` (for an ISO also
+`grub-pc-bin xorriso mtools`; for the test suite `python3 tcpdump`).
 
-### Build the kernel
-
-```bash
+```sh
 cd kernel
-make
+make                 # builds osisos.bin
+make run-direct      # boots it in QEMU (no GRUB needed); host :8080 -> guest HTTP, :8007 -> echo
 ```
 
-### Generate a bootable ISO
+Log in with **admin / osisos** (you will be nagged to run `passwd`), then try:
 
-```bash
-make iso
+```
+sysinfo        selftest        ifconfig        dmesg
+ping 127.0.0.1                 mkdir www       fetch 10.0.2.2 8000 /index.html /www/index.html
 ```
 
-### Run in QEMU
+From your host, with `python3 -m http.server 8000` running, that `fetch` publishes a page that
+`curl http://127.0.0.1:8080/` then reads **from the OSISOS kernel**.
 
-```bash
-make run
+## Documentation
+
+| Document | Read it to... |
+|---|---|
+| [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | use the system: every command, the services, the remote console, troubleshooting |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | understand how it works: boot, memory, scheduling, locking, source map |
+| [docs/NETWORKING.md](docs/NETWORKING.md) | the network stack layer by layer (ARP ... TCP, DHCP, DNS, HTTP) |
+| [docs/FILESYSTEM.md](docs/FILESYSTEM.md) | OFS v2: on-disk format, allocator, API, migration |
+| [docs/SECURITY.md](docs/SECURITY.md) | threat model, protections, and the honest list of weaknesses |
+| [docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md) | extend it: add commands/services, APIs, conventions, debugging |
+| [docs/TESTING.md](docs/TESTING.md) | run and extend the test suite |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | what is done, known limits, and what to build next |
+
+> The original plan (a Linux-hosted wrapper) is preserved in [docs/legacy/](docs/legacy/). The code in this
+> repository is a standalone kernel and does not use Linux.
+
+## Project layout
+
+```
+kernel/
+  arch/i386/   boot, GDT/IDT, PIC, context switch, exception stubs, ring-3 entry
+  core/        kernel_main, scheduler, shell, panic screen, klog, auth + SHA-256, extras (sysinfo, games)
+  drivers/     keyboard, timer, RTC, ATA/IDE, PCI, e1000
+  mm/          physical frames, paging, kernel heap
+  fs/          OFS v2 + the rm/mv/df commands
+  net/         net (Eth/ARP/IP/ICMP), udp, tcp, dhcp, dns, httpd, rcon, services, shell commands
+docs/          this documentation
+tools/         nettest.py - the end-to-end test harness
 ```
 
-The default QEMU target uses a 32 MB memory configuration and an emulated Intel E1000 network adapter.
+## Status
 
-### Run without the ISO boot flow
+Educational / hobby-grade. It is tested in QEMU only. See [SECURITY.md](docs/SECURITY.md) before exposing it to
+any network you do not control.
 
-```bash
-make run-direct
-```
+## Browser / WebAssembly demo
 
-## Networking Experiments
+A full x86 emulator (v86) runs the kernel in the browser: see [web-runner.html](web-runner.html),
+the [presentation](presentation/README.md) and [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+Prebuilt assets live in `wasm/`. Deployment is configured for Vercel / GitHub Pages (`vercel.json`, `.nojekyll`).
 
-The Makefile also provides networking configurations for experimentation:
+## Networking experiments
 
-```bash
-make run-socket
-make run-socket2
-```
+`make run-socket` and `make run-socket2` connect two QEMU instances via a socket-backed NIC.
+A port-9999 message service (`make run` with the netcat widget) prints messages sent from the host
+straight onto the OSISOS console; see [docs/NETWORKING.md](docs/NETWORKING.md).
 
-These targets are intended for connecting two QEMU instances through a socket-backed network device.
+## Current limitations
 
-## Engineering Goals
-
-OSISOS is an ongoing systems programming project focused on understanding:
-
-- CPU privilege levels
-- Interrupts and context switching
-- Physical and virtual memory
-- Kernel/user-space boundaries
-- Device drivers
-- Filesystem implementation
-- Network protocol implementation
-- Low-level debugging
-
-## Current Limitations
-
-- The initial target is 32-bit x86.
-- Tasking is experimental and currently uses a shared page directory.
-- Independent process memory isolation is not implemented.
-- Networking protocols have incomplete standards coverage.
-- Hardware support is limited to the implemented drivers.
-- The filesystem is a custom experimental implementation.
-
-## Future Work
-
-- Independent address spaces and process isolation
-- Preemptive scheduling
-- More robust memory allocation
-- Filesystem reliability and recovery
-- Improved networking and protocol testing
-- Additional hardware drivers
-- Kernel debugging and diagnostics
-
-## License
-
-See the repository license information.
+- 32-bit x86 only; tasks share one page directory (no independent process address spaces).
+- Networking protocols have incomplete standards coverage; hardware support is limited to the implemented drivers.
+- The filesystem is a custom experimental implementation (`OFS v2`).
